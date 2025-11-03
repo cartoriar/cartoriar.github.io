@@ -1,210 +1,276 @@
-# CartorIAr - Chatbot de Legislação
+# CartorIAr - Biblioteca de Leis de Registro de Imóveis
 
-Sistema completo de chatbot que responde perguntas baseadas em legislações cadastradas, com suporte para upload de arquivos PDF/DOCX e links.
+Sistema inteligente de consulta e pesquisa de legislação relacionada a Registro de Imóveis, com busca avançada usando RAG (Retrieval Augmented Generation).
 
 ## 🚀 Funcionalidades
 
-### 📚 Cadastro de Legislações
+### 🔍 Busca Inteligente com RAG
+- Sistema de busca semântica usando algoritmo TF-IDF
+- Indexação automática de documentos
+- Extração de trechos relevantes das leis
+- Ordenação por relevância com score percentual
+- Suporte para stopwords em português
+- Busca em tempo real com resultados instantâneos
 
-O sistema suporta três formas de cadastro de legislação:
+### 📚 Biblioteca Organizada
+- **Organização por categorias:**
+  - Alienação Fiduciária
+  - Usucapião
+  - Penhora e Constrições
+  - Normas de Registro
+  - Outros
+- Interface em cards com preview do conteúdo
+- Visualização completa das leis em modal
+- Filtros por categoria com contadores
+- Layout responsivo em grid
 
-1. **Upload de Arquivos**
-   - PDF (.pdf)
-   - DOCX/DOC (.docx, .doc)
-   - TXT (.txt)
+### ⚙️ Gerenciamento de Leis
+- Adicionar leis por texto direto
+- Upload de arquivos PDF, DOCX e TXT com processamento automático
+- Extração automática de texto de documentos
+- Categorização obrigatória
+- Exclusão de leis com confirmação
+- Persistência local usando IndexedDB
 
-2. **Cadastro via Link**
-   - URLs diretas para documentos HTML
-   - Extração automática de conteúdo
+### 📊 Estatísticas
+- Total de leis cadastradas
+- Número de categorias ativas
+- Contagem de pesquisas realizadas
+- Atualização em tempo real
 
-3. **Texto Direto**
-   - Cole o texto da legislação diretamente
-   - Ideal para trechos específicos
+## 📖 Leis Pré-cadastradas
 
-### 🤖 Motor de Busca Inteligente
+O sistema vem com 5 leis importantes pré-cadastradas:
 
-- **Algoritmo TF-IDF**: Busca baseada em relevância semântica
-- **Tokenização e Normalização**: Processamento avançado de texto
-- **Extração de Trechos Relevantes**: Mostra apenas as partes mais importantes
-- **Múltiplas Fontes**: Consulta em todas as legislações cadastradas
-
-### 💬 Interface de Chat
-
-- Design moderno e responsivo
-- Histórico de conversas
-- Indicação de fontes utilizadas
-- Animações suaves
-- Totalmente funcional offline após carregamento inicial
-
-### 💾 Armazenamento Local
-
-- **IndexedDB**: Banco de dados local no navegador
-- **Persistência**: Dados mantidos mesmo após fechar o navegador
-- **Privacidade**: Todos os dados ficam apenas no seu dispositivo
+1. **Lei 13.097/2015** - Alienação Fiduciária e Registro (Categoria: Alienação Fiduciária)
+2. **Lei 14.382/2022** - Usucapião Extrajudicial (Categoria: Usucapião)
+3. **Lei 6.015/1973** - Lei de Registros Públicos (Categoria: Normas de Registro)
+4. **CPC/2015 Art. 828** - Averbação de Penhora (Categoria: Penhora e Constrições)
+5. **Lei 10.931/2004** - Patrimônio de Afetação e Incorporação Imobiliária (Categoria: Normas de Registro)
 
 ## 🛠️ Tecnologias Utilizadas
 
-- **HTML5**: Estrutura da aplicação
-- **CSS3**: Estilização moderna e responsiva
-- **JavaScript (ES6+)**: Lógica da aplicação
-- **IndexedDB**: Armazenamento local
-- **PDF.js**: Processamento de arquivos PDF
-- **Mammoth.js**: Processamento de arquivos DOCX
+- **Frontend**: HTML5, CSS3, JavaScript (Vanilla ES6+)
+- **Banco de Dados**: IndexedDB (navegador)
+- **Processamento de Documentos**:
+  - PDF.js v3.11.174 para arquivos PDF
+  - Mammoth.js v1.6.0 para arquivos DOCX
+- **Algoritmo de Busca**: TF-IDF (Term Frequency-Inverse Document Frequency)
+- **Interface**: Design moderno com animações CSS3
 
 ## 📖 Como Usar
 
-### 1. Cadastrar Legislações
+### 🔎 Pesquisar Leis
+1. Digite sua pergunta no campo de pesquisa no topo da página
+   - Exemplo: "Como funciona a alienação fiduciária?"
+   - Exemplo: "O que diz sobre usucapião extrajudicial?"
+2. Clique em "Pesquisar" ou pressione Enter
+3. Visualize os resultados ordenados por relevância
+4. Clique em qualquer resultado para ver o texto completo da lei
 
-1. Clique na aba "Gerenciar"
-2. Escolha o método de cadastro:
-   - **Por Arquivo**: Dê um nome e selecione o arquivo
-   - **Por Link**: Informe nome e URL do documento
-   - **Por Texto**: Informe nome e cole o texto
-3. Clique em "Cadastrar"
+### ➕ Adicionar Nova Lei
+1. Clique no botão "+ Adicionar Lei"
+2. Preencha o nome da lei (ex: "Lei 6.766/1979")
+3. Selecione a categoria apropriada
+4. Escolha o método de entrada:
+   - **Texto Direto**: Cole o texto completo da lei no campo
+   - **Upload de Arquivo**: Faça upload de um PDF, DOCX ou TXT
+5. Clique em "Adicionar Lei"
+6. A lei será processada e adicionada à biblioteca
 
-### 2. Fazer Perguntas
+### 🏷️ Filtrar por Categoria
+- Use os botões de filtro coloridos para visualizar apenas leis de uma categoria específica
+- Clique em "Todas" para ver todas as leis cadastradas
+- Os filtros atualizam instantaneamente a visualização
 
-1. Na aba "Chat", digite sua pergunta na caixa de texto
-2. Pressione Enter ou clique em "Enviar"
-3. O chatbot buscará nas legislações cadastradas e responderá
-4. As fontes consultadas serão exibidas abaixo da resposta
+### 👁️ Visualizar Lei Completa
+- Clique em "Ver Completo" em qualquer card de lei
+- A lei completa será exibida em um modal com scroll
+- Clique no X ou fora do modal para fechar
 
-### 3. Gerenciar Legislações
+### 🗑️ Excluir Lei
+- Clique em "Excluir" no card da lei
+- Confirme a exclusão no diálogo
+- A lei será removida permanentemente do banco de dados
 
-- Visualize todas as legislações cadastradas na sidebar
-- Delete legislações clicando no botão 🗑️
-- Acompanhe as estatísticas (total de legislações e conversas)
-
-## 🔍 Como Funciona a Busca
-
-### Algoritmo TF-IDF (Term Frequency-Inverse Document Frequency)
-
-1. **Tokenização**: O texto é dividido em palavras-chave
-2. **Normalização**: Remove acentos e pontuação
-3. **Cálculo TF-IDF**:
-   - TF (Term Frequency): Frequência do termo no documento
-   - IDF (Inverse Document Frequency): Raridade do termo entre documentos
-4. **Ranking**: Documentos são ordenados por relevância
-5. **Extração**: Trechos mais relevantes são extraídos e exibidos
-
-### Exemplo
-
-**Pergunta:** "Como funciona o registro de imóveis?"
-
-**Processo:**
-1. Sistema identifica termos-chave: `registro`, `imoveis`
-2. Busca em todas as legislações cadastradas
-3. Calcula relevância usando TF-IDF
-4. Extrai trechos que mencionam esses termos
-5. Apresenta resposta ordenada por relevância
-
-## 📊 Estrutura do Projeto
+## 📁 Estrutura do Projeto
 
 ```
 cartoriar.github.io/
-├── index.html          # Página principal do chatbot
-├── index-old.html      # Backup da página antiga
-├── chatbot.html        # Template do chatbot (backup)
+├── index.html              # Página principal da biblioteca
 ├── js/
-│   └── app.js         # Lógica principal da aplicação
-├── css/               # (Estilos inline no HTML)
-├── data/              # (Dados no IndexedDB do navegador)
-└── README.md          # Esta documentação
+│   ├── app.js             # Lógica principal da aplicação
+│   └── init-data.js       # Dados iniciais (leis pré-cadastradas)
+├── chatbot.html           # (Legado - versão anterior)
+├── index-old.html         # (Backup da versão anterior)
+└── README.md              # Esta documentação
 ```
 
-## 🔧 Instalação e Deploy
+## 🧠 Funcionamento do RAG
 
-### GitHub Pages
+O sistema RAG (Retrieval Augmented Generation) funciona em 3 etapas:
 
-1. O site já está configurado para GitHub Pages
-2. Acesse: `https://[seu-usuario].github.io/cartoriar.github.io`
-3. Pronto para usar!
+### 1. Indexação
+- Todas as leis são tokenizadas e processadas
+- É calculado o TF-IDF (Term Frequency-Inverse Document Frequency) para cada termo
+- São removidas stopwords em português (de, da, do, para, com, etc.)
+- Texto é normalizado (remoção de acentos, pontuação, lowercase)
 
-### Local
+### 2. Busca
+- A query do usuário é tokenizada da mesma forma que os documentos
+- É calculada a similaridade cosseno entre a query e cada documento
+- São aplicados bônus adicionais:
+  - +2.0 pontos para matches exatos no conteúdo
+  - +0.5 pontos para matches no nome da lei
+- Documentos são ordenados por score de relevância
 
-1. Clone o repositório
-2. Abra `index.html` em um navegador moderno
-3. Pronto!
+### 3. Recuperação
+- Os 5 documentos mais relevantes são selecionados
+- Para cada documento, são extraídas as 4 sentenças mais relevantes
+- Sentenças são pontuadas pela presença de termos da query
+- Resultados são apresentados com:
+  - Nome da lei
+  - Categoria
+  - Trechos relevantes
+  - Score de relevância em percentual
 
 ## 🌐 Compatibilidade
 
-### Navegadores Suportados
+O sistema funciona em navegadores modernos que suportam:
+- IndexedDB (armazenamento local)
+- ES6+ JavaScript (Promises, Async/Await, Arrow Functions)
+- FileReader API (para upload de arquivos)
+- CSS Grid e Flexbox
 
-- ✅ Chrome/Edge (versão 80+)
-- ✅ Firefox (versão 75+)
-- ✅ Safari (versão 13+)
-- ✅ Opera (versão 67+)
+### Testado em:
+- ✅ Chrome/Edge 90+
+- ✅ Firefox 88+
+- ✅ Safari 14+
+- ✅ Opera 76+
 
-### Requisitos
-
-- JavaScript habilitado
-- IndexedDB suportado
-- Conexão com internet (apenas para carregar bibliotecas externas)
+### Não funciona em:
+- ❌ Internet Explorer (qualquer versão)
+- ❌ Navegadores muito antigos sem suporte a ES6
 
 ## 📱 Responsividade
 
-O sistema é totalmente responsivo e funciona perfeitamente em:
-
-- 💻 Desktop
-- 📱 Tablets
-- 📱 Smartphones
+O sistema é totalmente responsivo e se adapta a:
+- 💻 **Desktop** (1920px+): Layout em grid com 3-4 colunas
+- 💻 **Laptop** (1024px-1919px): Layout em grid com 2-3 colunas
+- 📱 **Tablet** (768px-1023px): Layout em grid com 2 colunas
+- 📱 **Mobile** (< 768px): Layout em coluna única
 
 ## 🔒 Privacidade e Segurança
 
-- **100% Local**: Todos os dados ficam no seu navegador
+- **100% Local**: Todos os dados ficam no IndexedDB do seu navegador
 - **Sem Servidor**: Não há envio de dados para servidores externos
-- **Sem Rastreamento**: Nenhum dado de uso é coletado
-- **Open Source**: Código totalmente auditável
+- **Sem Rastreamento**: Nenhum dado de uso é coletado ou enviado
+- **Offline-First**: Funciona completamente offline após primeiro carregamento
+- **Open Source**: Código totalmente auditável no GitHub
+
+## 🎨 Interface
+
+### Design Moderno
+- Gradiente roxo/azul no fundo
+- Cards com hover effects
+- Modais elegantes
+- Animações suaves
+- Loading indicators
+
+### Cores
+- Primário: #3498db (Azul)
+- Secundário: #2c3e50 (Cinza escuro)
+- Sucesso: #27ae60 (Verde)
+- Erro: #e74c3c (Vermelho)
+- Background: Gradiente #667eea → #764ba2
 
 ## 🚀 Melhorias Futuras
 
-- [ ] Integração com APIs de IA (GPT, Claude, etc.)
-- [ ] Export/Import de legislações
-- [ ] Busca avançada com filtros
-- [ ] Comparação entre legislações
-- [ ] Anotações e marcações
-- [ ] Compartilhamento de conversas
+Planejadas:
+- [ ] Exportação de leis em PDF
+- [ ] Compartilhamento de resultados de pesquisa via link
+- [ ] Histórico de pesquisas salvo
+- [ ] Sistema de favoritos/marcadores
+- [ ] Busca avançada com operadores booleanos (AND, OR, NOT)
+- [ ] Filtro por data/ano da lei
+- [ ] Tags/palavras-chave customizáveis
+- [ ] Integração com APIs governamentais de legislação
 - [ ] Modo escuro
-- [ ] PWA (Progressive Web App)
+- [ ] PWA (Progressive Web App) com instalação
+- [ ] Sincronização entre dispositivos (opcional)
+- [ ] Anotações e comentários nas leis
+- [ ] Comparação lado a lado de leis
+- [ ] Exportação/importação do banco de dados
 
-## 📝 Exemplos de Uso
+## 📝 Exemplos de Pesquisa
 
-### Exemplo 1: Registro de Imóveis
+### Exemplo 1: Alienação Fiduciária
+**Pergunta:** "Como funciona o registro da alienação fiduciária?"
 
-**Pergunta:** "Quais são os registros necessários na matrícula do imóvel?"
+**Resultado Esperado:**
+- Lei 13.097/2015, Art. 56
+- Trechos sobre direito real de aquisição e garantia
+- Score alto devido ao match exato
 
-**Resposta Esperada:**
-- Lista dos tipos de registro (Art. 54 da Lei 13.097/2015)
-- Informações sobre averbações
-- Requisitos legais
+### Exemplo 2: Usucapião
+**Pergunta:** "Procedimento de usucapião extrajudicial"
 
-### Exemplo 2: Constrição Judicial
+**Resultado Esperado:**
+- Lei 14.382/2022
+- Artigos sobre documentação necessária
+- Prazos e notificações
 
-**Pergunta:** "Como funciona a averbação de constrição judicial?"
+### Exemplo 3: Penhora
+**Pergunta:** "Como averbar penhora de imóvel?"
 
-**Resposta Esperada:**
-- Procedimentos de averbação (Art. 54, inciso II)
-- Requisitos do CPC
-- Prazos e responsabilidades
+**Resultado Esperado:**
+- CPC/2015 Art. 828
+- Procedimentos de averbação
+- Efeitos do registro
+
+## 🔧 Instalação
+
+### GitHub Pages (Recomendado)
+1. Acesse: `https://[seu-usuario].github.io/cartoriar.github.io`
+2. Pronto! Sem necessidade de instalação
+
+### Local
+1. Clone o repositório:
+   ```bash
+   git clone https://github.com/[seu-usuario]/cartoriar.github.io.git
+   ```
+2. Abra `index.html` em um navegador moderno
+3. Pronto para usar!
+
+### Servidor Local (Opcional)
+```bash
+# Python 3
+python -m http.server 8000
+
+# Node.js com http-server
+npx http-server
+
+# Acesse: http://localhost:8000
+```
 
 ## 🤝 Contribuindo
 
-Este é um projeto open source. Contribuições são bem-vindas!
+Contribuições são bem-vindas! Para contribuir:
 
 1. Fork o projeto
-2. Crie uma branch para sua feature
-3. Commit suas mudanças
-4. Push para a branch
+2. Crie uma branch para sua feature (`git checkout -b feature/NovaFeature`)
+3. Commit suas mudanças (`git commit -m 'Adiciona nova feature'`)
+4. Push para a branch (`git push origin feature/NovaFeature`)
 5. Abra um Pull Request
 
 ## 📄 Licença
 
 Este projeto é de código aberto e está disponível sob a licença MIT.
 
-## 👨‍💻 Desenvolvedor
+## 👨‍💻 Autor
 
-Desenvolvido para auxiliar profissionais do direito e cartórios no acesso rápido à informações legislativas.
+**CartorIAr** - Sistema desenvolvido para facilitar o acesso e consulta à legislação de Registro de Imóveis por profissionais do direito, cartórios e estudantes.
 
 ---
 
-**CartorIAr** - Inteligência Artificial para Legislação Cartorária 🏛️🤖
+**CartorIAr** - Biblioteca Inteligente de Leis de Registro de Imóveis 📚⚖️🤖

@@ -1,5 +1,5 @@
-// CartorIAr - Sistema de Chatbot de Legislação
-// Desenvolvido para responder perguntas baseadas em legislações cadastradas
+// CartorIAr - Biblioteca de Leis de Registro de Imóveis
+// Sistema com busca inteligente por RAG (Retrieval Augmented Generation)
 
 // ============================================
 // CONFIGURAÇÃO DO BANCO DE DADOS (IndexedDB)
@@ -7,7 +7,19 @@
 
 let db;
 const DB_NAME = 'CartorIArDB';
-const DB_VERSION = 1;
+const DB_VERSION = 2; // Aumentado para suportar categorias
+
+let currentFilter = 'all';
+let allLaws = [];
+
+// Mapeamento de categorias
+const CATEGORY_NAMES = {
+    'alienacao-fiduciaria': 'Alienação Fiduciária',
+    'usucapiao': 'Usucapião',
+    'penhora': 'Penhora e Constrições',
+    'registro': 'Normas de Registro',
+    'outros': 'Outros'
+};
 
 // Inicializar banco de dados
 function initDB() {
@@ -32,16 +44,23 @@ function initDB() {
                     autoIncrement: true
                 });
                 legislationStore.createIndex('name', 'name', { unique: false });
+                legislationStore.createIndex('category', 'category', { unique: false });
                 legislationStore.createIndex('date', 'date', { unique: false });
+            } else {
+                // Se já existir, tentar adicionar índice de categoria
+                const transaction = event.currentTarget.transaction;
+                const legislationStore = transaction.objectStore('legislations');
+
+                if (!legislationStore.indexNames.contains('category')) {
+                    legislationStore.createIndex('category', 'category', { unique: false });
+                }
             }
 
-            // Store para conversas
-            if (!db.objectStoreNames.contains('conversations')) {
-                const conversationStore = db.createObjectStore('conversations', {
-                    keyPath: 'id',
-                    autoIncrement: true
+            // Store para estatísticas
+            if (!db.objectStoreNames.contains('stats')) {
+                const statsStore = db.createObjectStore('stats', {
+                    keyPath: 'id'
                 });
-                conversationStore.createIndex('timestamp', 'timestamp', { unique: false });
             }
         };
     });
@@ -84,25 +103,35 @@ function deleteLegislation(id) {
     });
 }
 
-function addConversation(message) {
+function getSearchCount() {
     return new Promise((resolve, reject) => {
-        const transaction = db.transaction(['conversations'], 'readwrite');
-        const store = transaction.objectStore('conversations');
-        const request = store.add(message);
+        const transaction = db.transaction(['stats'], 'readonly');
+        const store = transaction.objectStore('stats');
+        const request = store.get('searchCount');
 
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject('Erro ao salvar conversa');
+        request.onsuccess = () => {
+            const result = request.result;
+            resolve(result ? result.count : 0);
+        };
+        request.onerror = () => reject('Erro ao buscar contagem');
     });
 }
 
-function getConversationCount() {
+function incrementSearchCount() {
     return new Promise((resolve, reject) => {
-        const transaction = db.transaction(['conversations'], 'readonly');
-        const store = transaction.objectStore('conversations');
-        const request = store.count();
+        const transaction = db.transaction(['stats'], 'readwrite');
+        const store = transaction.objectStore('stats');
+        const getRequest = store.get('searchCount');
 
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject('Erro ao contar conversas');
+        getRequest.onsuccess = () => {
+            const current = getRequest.result ? getRequest.result.count : 0;
+            const putRequest = store.put({ id: 'searchCount', count: current + 1 });
+
+            putRequest.onsuccess = () => resolve(current + 1);
+            putRequest.onerror = () => reject('Erro ao incrementar contagem');
+        };
+
+        getRequest.onerror = () => reject('Erro ao buscar contagem');
     });
 }
 
@@ -110,7 +139,6 @@ function getConversationCount() {
 // PROCESSAMENTO DE ARQUIVOS
 // ============================================
 
-// Extrair texto de PDF
 async function extractTextFromPDF(file) {
     try {
         const arrayBuffer = await file.arrayBuffer();
@@ -132,7 +160,6 @@ async function extractTextFromPDF(file) {
     }
 }
 
-// Extrair texto de DOCX
 async function extractTextFromDOCX(file) {
     try {
         const arrayBuffer = await file.arrayBuffer();
@@ -144,7 +171,6 @@ async function extractTextFromDOCX(file) {
     }
 }
 
-// Extrair texto de arquivo TXT
 async function extractTextFromTXT(file) {
     try {
         return await file.text();
@@ -155,10 +181,9 @@ async function extractTextFromTXT(file) {
 }
 
 // ============================================
-// MOTOR DE BUSCA E IA
+// MOTOR DE BUSCA RAG (TF-IDF)
 // ============================================
 
-// Normalizar texto
 function normalizeText(text) {
     return text.toLowerCase()
         .normalize('NFD')
@@ -168,17 +193,18 @@ function normalizeText(text) {
         .trim();
 }
 
-// Tokenizar texto
 function tokenize(text) {
     const normalized = normalizeText(text);
-    return normalized.split(/\s+/).filter(word => word.length > 2);
+    const stopWords = new Set(['de', 'da', 'do', 'dos', 'das', 'a', 'o', 'as', 'os', 'um', 'uma', 'e', 'para', 'com', 'por', 'em', 'no', 'na', 'nos', 'nas']);
+    return normalized.split(/\s+/)
+        .filter(word => word.length > 2 && !stopWords.has(word));
 }
 
-// Calcular TF-IDF
 function calculateTFIDF(legislations) {
     const documents = legislations.map(leg => ({
         id: leg.id,
         name: leg.name,
+        category: leg.category,
         tokens: tokenize(leg.content)
     }));
 
@@ -210,13 +236,13 @@ function calculateTFIDF(legislations) {
         return {
             id: doc.id,
             name: doc.name,
+            category: doc.category,
             tfidf: tfidf,
             tokens: doc.tokens
         };
     });
 }
 
-// Buscar documentos relevantes
 function searchRelevantDocs(query, legislations) {
     if (legislations.length === 0) {
         return [];
@@ -228,22 +254,35 @@ function searchRelevantDocs(query, legislations) {
     // Calcular similaridade
     const scores = docVectors.map(doc => {
         let score = 0;
+
+        // Score baseado em TF-IDF
         queryTokens.forEach(token => {
             if (doc.tfidf.has(token)) {
                 score += doc.tfidf.get(token);
             }
         });
 
-        // Bonus para matches exatos
-        const normalizedContent = normalizeText(legislations.find(l => l.id === doc.id).content);
+        // Bonus para matches exatos no conteúdo
+        const legislation = legislations.find(l => l.id === doc.id);
+        const normalizedContent = normalizeText(legislation.content);
         const normalizedQuery = normalizeText(query);
+
         if (normalizedContent.includes(normalizedQuery)) {
             score += 2.0;
         }
 
+        // Bonus para match no nome da lei
+        const normalizedName = normalizeText(doc.name);
+        queryTokens.forEach(token => {
+            if (normalizedName.includes(token)) {
+                score += 0.5;
+            }
+        });
+
         return {
             id: doc.id,
             name: doc.name,
+            category: doc.category,
             score: score
         };
     });
@@ -252,13 +291,11 @@ function searchRelevantDocs(query, legislations) {
     return scores
         .filter(s => s.score > 0)
         .sort((a, b) => b.score - a.score)
-        .slice(0, 3);
+        .slice(0, 5);
 }
 
-// Extrair trechos relevantes
-function extractRelevantParts(content, query, maxLength = 500) {
+function extractRelevantParts(content, query, maxLength = 600) {
     const normalizedContent = normalizeText(content);
-    const normalizedQuery = normalizeText(query);
     const queryTokens = tokenize(query);
 
     // Dividir conteúdo em sentenças
@@ -276,11 +313,6 @@ function extractRelevantParts(content, query, maxLength = 500) {
             }
         });
 
-        // Bonus para match exato
-        if (normalizedSentence.includes(normalizedQuery)) {
-            score += 5;
-        }
-
         return { sentence, score };
     });
 
@@ -288,7 +320,7 @@ function extractRelevantParts(content, query, maxLength = 500) {
     const relevant = scoredSentences
         .filter(s => s.score > 0)
         .sort((a, b) => b.score - a.score)
-        .slice(0, 3)
+        .slice(0, 4)
         .map(s => s.sentence);
 
     if (relevant.length === 0) {
@@ -300,351 +332,291 @@ function extractRelevantParts(content, query, maxLength = 500) {
     return result.length > maxLength ? result.substring(0, maxLength) + '...' : result;
 }
 
-// Gerar resposta baseada nas legislações
-async function generateResponse(query) {
-    const legislations = await getAllLegislations();
-
-    if (legislations.length === 0) {
-        return {
-            text: '❌ Nenhuma legislação cadastrada ainda. Por favor, cadastre legislações na aba "Gerenciar" para que eu possa responder suas perguntas.',
-            sources: []
-        };
-    }
-
-    const relevantDocs = searchRelevantDocs(query, legislations);
-
-    if (relevantDocs.length === 0) {
-        return {
-            text: '❌ Não encontrei informações relevantes sobre sua pergunta nas legislações cadastradas. Tente reformular a pergunta ou verifique se a legislação adequada está cadastrada.',
-            sources: []
-        };
-    }
-
-    // Construir resposta
-    let response = '📚 Encontrei informações relevantes nas seguintes legislações:\n\n';
-
-    const sources = [];
-    relevantDocs.forEach((doc, index) => {
-        const legislation = legislations.find(l => l.id === doc.id);
-        const relevantPart = extractRelevantParts(legislation.content, query);
-
-        response += `**${index + 1}. ${doc.name}**\n`;
-        response += `${relevantPart}\n\n`;
-
-        sources.push(doc.name);
-    });
-
-    response += '\n💡 **Dica:** Você pode fazer perguntas mais específicas para obter informações mais detalhadas.';
-
-    return {
-        text: response,
-        sources: sources
-    };
-}
-
 // ============================================
-// INTERFACE DO USUÁRIO
+// INTERFACE DE USUÁRIO
 // ============================================
 
-// Trocar abas
-function switchTab(tabName) {
-    document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
-    document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
+// Renderizar grid de leis
+async function renderLawsGrid() {
+    const grid = document.getElementById('laws-grid');
 
-    if (tabName === 'chat') {
-        document.querySelectorAll('.tab-btn')[0].classList.add('active');
-        document.getElementById('chat-tab').classList.add('active');
-    } else {
-        document.querySelectorAll('.tab-btn')[1].classList.add('active');
-        document.getElementById('manage-tab').classList.add('active');
-    }
-}
-
-// Atualizar lista de legislações
-async function updateLegislationList() {
-    const legislations = await getAllLegislations();
-    const listElement = document.getElementById('legislation-list');
-
-    if (legislations.length === 0) {
-        listElement.innerHTML = '<li style="color: #95a5a6; padding: 20px; text-align: center;">Nenhuma legislação cadastrada</li>';
-    } else {
-        listElement.innerHTML = legislations.map(leg => `
-            <li class="legislation-item">
-                <span>${leg.name}</span>
-                <button class="delete-btn" onclick="handleDeleteLegislation(${leg.id})">🗑️</button>
-            </li>
-        `).join('');
+    let filteredLaws = allLaws;
+    if (currentFilter !== 'all') {
+        filteredLaws = allLaws.filter(law => law.category === currentFilter);
     }
 
-    // Atualizar estatísticas
-    document.getElementById('total-legislations').textContent = legislations.length;
-    const convCount = await getConversationCount();
-    document.getElementById('total-conversations').textContent = convCount;
-}
-
-// Deletar legislação
-async function handleDeleteLegislation(id) {
-    if (confirm('Tem certeza que deseja deletar esta legislação?')) {
-        await deleteLegislation(id);
-        await updateLegislationList();
-        addSystemMessage('✅ Legislação removida com sucesso!');
-    }
-}
-
-// Upload de arquivo
-async function uploadFile() {
-    const nameInput = document.getElementById('file-legislation-name');
-    const fileInput = document.getElementById('file-upload');
-
-    const name = nameInput.value.trim();
-    const file = fileInput.files[0];
-
-    if (!name || !file) {
-        alert('Por favor, preencha o nome e selecione um arquivo.');
+    if (filteredLaws.length === 0) {
+        grid.innerHTML = `
+            <div class="empty-state">
+                <h3>Nenhuma lei encontrada</h3>
+                <p>${currentFilter === 'all' ? 'Adicione leis usando o botão acima' : 'Não há leis nesta categoria'}</p>
+            </div>
+        `;
         return;
     }
 
+    grid.innerHTML = filteredLaws.map(law => {
+        const preview = law.content.substring(0, 200);
+        const categoryName = CATEGORY_NAMES[law.category] || 'Outros';
+
+        return `
+            <div class="law-card">
+                <div class="law-card-header">
+                    <h3>${law.name}</h3>
+                </div>
+                <span class="law-category">${categoryName}</span>
+                <p>${preview}...</p>
+                <div class="law-card-footer">
+                    <button class="view-btn" onclick="viewLaw(${law.id})">Ver Completo</button>
+                    <button class="delete-btn-small" onclick="deleteLaw(${law.id})">Excluir</button>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+// Atualizar estatísticas
+async function updateStats() {
+    allLaws = await getAllLegislations();
+
+    // Total de leis
+    document.getElementById('total-laws').textContent = allLaws.length;
+
+    // Total de categorias únicas
+    const categories = new Set(allLaws.map(law => law.category || 'outros'));
+    document.getElementById('total-categories').textContent = categories.size;
+
+    // Total de pesquisas
+    const searchCount = await getSearchCount();
+    document.getElementById('total-searches').textContent = searchCount;
+
+    await renderLawsGrid();
+}
+
+// Filtrar por categoria
+function filterByCategory(category) {
+    currentFilter = category;
+
+    // Atualizar botões
+    document.querySelectorAll('.filter-btn').forEach(btn => {
+        btn.classList.remove('active');
+        if (btn.dataset.category === category) {
+            btn.classList.add('active');
+        }
+    });
+
+    renderLawsGrid();
+}
+
+// Visualizar lei completa
+async function viewLaw(id) {
+    const law = allLaws.find(l => l.id === id);
+    if (!law) return;
+
+    document.getElementById('modal-law-title').textContent = law.name;
+    document.getElementById('modal-law-category').textContent = CATEGORY_NAMES[law.category] || 'Outros';
+    document.getElementById('modal-law-content').textContent = law.content;
+
+    document.getElementById('view-modal').classList.add('active');
+}
+
+function closeViewModal() {
+    document.getElementById('view-modal').classList.remove('active');
+}
+
+// Deletar lei
+async function deleteLaw(id) {
+    if (!confirm('Tem certeza que deseja excluir esta lei?')) return;
+
+    showLoading();
     try {
-        addSystemMessage('⏳ Processando arquivo...');
+        await deleteLegislation(id);
+        await updateStats();
+        alert('Lei excluída com sucesso!');
+    } catch (error) {
+        console.error('Erro ao excluir lei:', error);
+        alert('Erro ao excluir lei');
+    } finally {
+        hideLoading();
+    }
+}
 
+// Modal de adicionar lei
+function openAddModal() {
+    document.getElementById('add-modal').classList.add('active');
+    document.getElementById('add-law-form').reset();
+}
+
+function closeAddModal() {
+    document.getElementById('add-modal').classList.remove('active');
+}
+
+function changeInputMethod() {
+    const method = document.getElementById('input-method').value;
+    const textGroup = document.getElementById('text-input-group');
+    const fileGroup = document.getElementById('file-input-group');
+
+    if (method === 'text') {
+        textGroup.style.display = 'block';
+        fileGroup.style.display = 'none';
+        document.getElementById('law-content').required = true;
+        document.getElementById('law-file').required = false;
+    } else {
+        textGroup.style.display = 'none';
+        fileGroup.style.display = 'block';
+        document.getElementById('law-content').required = false;
+        document.getElementById('law-file').required = true;
+    }
+}
+
+// Adicionar lei
+document.getElementById('add-law-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+
+    const name = document.getElementById('law-name').value.trim();
+    const category = document.getElementById('law-category').value;
+    const method = document.getElementById('input-method').value;
+
+    if (!name || !category) {
+        alert('Por favor, preencha todos os campos obrigatórios');
+        return;
+    }
+
+    showLoading();
+
+    try {
         let content = '';
-        const fileExtension = file.name.split('.').pop().toLowerCase();
 
-        if (fileExtension === 'pdf') {
-            content = await extractTextFromPDF(file);
-        } else if (fileExtension === 'docx' || fileExtension === 'doc') {
-            content = await extractTextFromDOCX(file);
-        } else if (fileExtension === 'txt') {
-            content = await extractTextFromTXT(file);
+        if (method === 'text') {
+            content = document.getElementById('law-content').value.trim();
+            if (!content) {
+                alert('Por favor, insira o conteúdo da lei');
+                hideLoading();
+                return;
+            }
         } else {
-            alert('Formato de arquivo não suportado. Use PDF, DOCX ou TXT.');
-            return;
+            const file = document.getElementById('law-file').files[0];
+            if (!file) {
+                alert('Por favor, selecione um arquivo');
+                hideLoading();
+                return;
+            }
+
+            const fileExtension = file.name.split('.').pop().toLowerCase();
+
+            if (fileExtension === 'pdf') {
+                content = await extractTextFromPDF(file);
+            } else if (fileExtension === 'docx' || fileExtension === 'doc') {
+                content = await extractTextFromDOCX(file);
+            } else if (fileExtension === 'txt') {
+                content = await extractTextFromTXT(file);
+            } else {
+                alert('Formato de arquivo não suportado. Use PDF, DOCX ou TXT.');
+                hideLoading();
+                return;
+            }
         }
 
         const legislation = {
             name: name,
+            category: category,
             content: content,
-            source: 'file',
-            filename: file.name,
             date: new Date().toISOString()
         };
 
         await addLegislation(legislation);
-        await updateLegislationList();
+        await updateStats();
 
-        nameInput.value = '';
-        fileInput.value = '';
-
-        addSystemMessage(`✅ Legislação "${name}" cadastrada com sucesso!`);
-        switchTab('chat');
+        closeAddModal();
+        alert('Lei adicionada com sucesso!');
     } catch (error) {
-        console.error('Erro ao processar arquivo:', error);
-        alert('Erro ao processar arquivo: ' + error.message);
+        console.error('Erro ao adicionar lei:', error);
+        alert('Erro ao adicionar lei: ' + error.message);
+    } finally {
+        hideLoading();
     }
-}
+});
 
-// Upload de link
-async function uploadLink() {
-    const nameInput = document.getElementById('link-legislation-name');
-    const urlInput = document.getElementById('link-url');
+// Pesquisar com RAG
+async function performSearch() {
+    const query = document.getElementById('search-input').value.trim();
+    const resultsDiv = document.getElementById('search-results');
 
-    const name = nameInput.value.trim();
-    const url = urlInput.value.trim();
-
-    if (!name || !url) {
-        alert('Por favor, preencha todos os campos.');
+    if (!query) {
+        resultsDiv.classList.remove('active');
         return;
     }
 
-    try {
-        addSystemMessage('⏳ Buscando conteúdo do link...');
-
-        const response = await fetch(url);
-        const content = await response.text();
-
-        // Tentar extrair texto do HTML
-        const parser = new DOMParser();
-        const doc = parser.parseFromString(content, 'text/html');
-        const textContent = doc.body.innerText || doc.body.textContent;
-
-        const legislation = {
-            name: name,
-            content: textContent,
-            source: 'link',
-            url: url,
-            date: new Date().toISOString()
-        };
-
-        await addLegislation(legislation);
-        await updateLegislationList();
-
-        nameInput.value = '';
-        urlInput.value = '';
-
-        addSystemMessage(`✅ Legislação "${name}" cadastrada com sucesso!`);
-        switchTab('chat');
-    } catch (error) {
-        console.error('Erro ao buscar link:', error);
-        alert('Erro ao buscar conteúdo do link. Verifique se a URL está correta e acessível.');
-    }
-}
-
-// Upload de texto
-async function uploadText() {
-    const nameInput = document.getElementById('text-legislation-name');
-    const textInput = document.getElementById('text-content');
-
-    const name = nameInput.value.trim();
-    const content = textInput.value.trim();
-
-    if (!name || !content) {
-        alert('Por favor, preencha todos os campos.');
-        return;
-    }
+    showLoading();
 
     try {
-        const legislation = {
-            name: name,
-            content: content,
-            source: 'text',
-            date: new Date().toISOString()
-        };
+        await incrementSearchCount();
+        await updateStats();
 
-        await addLegislation(legislation);
-        await updateLegislationList();
+        const relevantDocs = searchRelevantDocs(query, allLaws);
 
-        nameInput.value = '';
-        textInput.value = '';
+        if (relevantDocs.length === 0) {
+            resultsDiv.innerHTML = `
+                <div style="text-align: center; padding: 20px;">
+                    <h3 style="color: #e74c3c; margin-bottom: 10px;">Nenhum resultado encontrado</h3>
+                    <p>Não encontramos leis relevantes para sua pesquisa. Tente usar palavras-chave diferentes.</p>
+                </div>
+            `;
+        } else {
+            const resultsHTML = relevantDocs.map(doc => {
+                const law = allLaws.find(l => l.id === doc.id);
+                const excerpt = extractRelevantParts(law.content, query);
+                const categoryName = CATEGORY_NAMES[doc.category] || 'Outros';
 
-        addSystemMessage(`✅ Legislação "${name}" cadastrada com sucesso!`);
-        switchTab('chat');
+                return `
+                    <div class="search-result-item" onclick="viewLaw(${doc.id})">
+                        <h3>${doc.name}</h3>
+                        <span class="law-category" style="display: inline-block; margin-bottom: 10px;">${categoryName}</span>
+                        <p>${excerpt}</p>
+                        <p style="margin-top: 10px; font-size: 12px; color: #3498db;">
+                            <strong>Relevância:</strong> ${(doc.score * 100).toFixed(1)}%
+                        </p>
+                    </div>
+                `;
+            }).join('');
+
+            resultsDiv.innerHTML = `
+                <h3 style="margin-bottom: 15px; color: #2c3e50;">📊 Encontramos ${relevantDocs.length} resultado(s) relevante(s):</h3>
+                ${resultsHTML}
+            `;
+        }
+
+        resultsDiv.classList.add('active');
     } catch (error) {
-        console.error('Erro ao cadastrar texto:', error);
-        alert('Erro ao cadastrar legislação.');
+        console.error('Erro ao pesquisar:', error);
+        alert('Erro ao realizar pesquisa');
+    } finally {
+        hideLoading();
     }
 }
 
-// ============================================
-// INTERFACE DE CHAT
-// ============================================
-
-function addMessage(text, isUser, sources = null) {
-    const messagesContainer = document.getElementById('chat-messages');
-
-    // Remover mensagem de estado vazio se existir
-    const emptyState = messagesContainer.querySelector('.empty-state');
-    if (emptyState) {
-        emptyState.remove();
+// Pesquisar ao pressionar Enter
+document.getElementById('search-input')?.addEventListener('keypress', (e) => {
+    if (e.key === 'Enter') {
+        performSearch();
     }
+});
 
-    const messageDiv = document.createElement('div');
-    messageDiv.className = `message ${isUser ? 'user' : 'bot'}`;
-
-    const avatar = document.createElement('div');
-    avatar.className = 'message-avatar';
-    avatar.textContent = isUser ? 'U' : '🤖';
-
-    const content = document.createElement('div');
-    content.className = 'message-content';
-
-    // Converter markdown básico
-    let formattedText = text
-        .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-        .replace(/\n/g, '<br>');
-
-    content.innerHTML = formattedText;
-
-    if (sources && sources.length > 0) {
-        const sourceDiv = document.createElement('div');
-        sourceDiv.className = 'message-source';
-        sourceDiv.textContent = `Fontes: ${sources.join(', ')}`;
-        content.appendChild(sourceDiv);
-    }
-
-    messageDiv.appendChild(avatar);
-    messageDiv.appendChild(content);
-    messagesContainer.appendChild(messageDiv);
-
-    // Scroll para o final
-    messagesContainer.scrollTop = messagesContainer.scrollHeight;
+// Loading
+function showLoading() {
+    document.getElementById('loading-overlay').classList.add('active');
 }
 
-function addSystemMessage(text) {
-    addMessage(text, false);
+function hideLoading() {
+    document.getElementById('loading-overlay').classList.remove('active');
 }
 
-async function sendMessage() {
-    const input = document.getElementById('user-input');
-    const sendBtn = document.getElementById('send-btn');
-    const query = input.value.trim();
-
-    if (!query) return;
-
-    // Desabilitar input
-    input.disabled = true;
-    sendBtn.disabled = true;
-
-    // Adicionar mensagem do usuário
-    addMessage(query, true);
-    input.value = '';
-
-    // Salvar conversa
-    await addConversation({
-        type: 'user',
-        text: query,
-        timestamp: new Date().toISOString()
-    });
-
-    // Mostrar loading
-    const loadingDiv = document.createElement('div');
-    loadingDiv.className = 'message bot';
-    loadingDiv.id = 'loading-message';
-    loadingDiv.innerHTML = `
-        <div class="message-avatar">🤖</div>
-        <div class="message-content">
-            <div class="loading"></div> Buscando informações...
-        </div>
-    `;
-    document.getElementById('chat-messages').appendChild(loadingDiv);
-
-    // Gerar resposta
-    try {
-        const response = await generateResponse(query);
-
-        // Remover loading
-        loadingDiv.remove();
-
-        // Adicionar resposta
-        addMessage(response.text, false, response.sources);
-
-        // Salvar resposta
-        await addConversation({
-            type: 'bot',
-            text: response.text,
-            sources: response.sources,
-            timestamp: new Date().toISOString()
-        });
-
-        // Atualizar estatísticas
-        const convCount = await getConversationCount();
-        document.getElementById('total-conversations').textContent = convCount;
-    } catch (error) {
-        console.error('Erro ao gerar resposta:', error);
-        loadingDiv.remove();
-        addMessage('❌ Desculpe, ocorreu um erro ao processar sua pergunta. Tente novamente.', false);
+// Fechar modais ao clicar fora
+window.addEventListener('click', (e) => {
+    if (e.target.classList.contains('modal')) {
+        e.target.classList.remove('active');
     }
-
-    // Reabilitar input
-    input.disabled = false;
-    sendBtn.disabled = false;
-    input.focus();
-}
-
-function handleKeyPress(event) {
-    if (event.key === 'Enter') {
-        sendMessage();
-    }
-}
+});
 
 // ============================================
 // INICIALIZAÇÃO
@@ -653,42 +625,12 @@ function handleKeyPress(event) {
 window.addEventListener('DOMContentLoaded', async () => {
     try {
         await initDB();
-        await updateLegislationList();
+        await updateStats();
 
-        // Mensagem de boas-vindas se não houver conversas
-        const convCount = await getConversationCount();
-        if (convCount === 0) {
-            console.log('CartorIAr inicializado com sucesso!');
-        }
-
-        // Migrar legislação do index.html se existir
+        // Adicionar leis padrão se não houver nenhuma
         const legislations = await getAllLegislations();
         if (legislations.length === 0) {
-            // Adicionar a legislação padrão do index.html
-            const defaultLegislation = {
-                name: 'LEI Nº 13.097/2015',
-                content: `LEI Nº 13.097, DE 19 DE JANEIRO DE 2015
-
-Reduz a zero as alíquotas da Contribuição para o PIS/PASEP, da COFINS, da Contribuição para o PIS/Pasep-Importação e da Cofins-Importação incidentes sobre a receita de vendas e na importação de partes utilizadas em aerogeradores; prorroga os benefícios previstos nas Leis n º 9.250, de 26 de dezembro de 1995, 9.440, de 14 de março de 1997, 10.931, de 2 de agosto de 2004, 11.196, de 21 de novembro de 2005, 12.024, de 27 de agosto de 2009, e 12.375, de 30 de dezembro de 2010...
-
-Seção II - Dos Registros na Matrícula do Imóvel
-
-Art. 54. Os negócios jurídicos que tenham por fim constituir, transferir ou modificar direitos reais sobre imóveis são eficazes em relação a atos jurídicos precedentes, nas hipóteses em que não tenham sido registradas ou averbadas na matrícula do imóvel as seguintes informações:
-
-I - registro de citação de ações reais ou pessoais reipersecutórias;
-
-II - averbação, por solicitação do interessado, de constrição judicial, de que a execução foi admitida pelo juiz ou de fase de cumprimento de sentença, procedendo-se nos termos previstos no art. 828 da Lei nº 13.105, de 16 de março de 2015 (Código de Processo Civil);
-
-III - averbação de restrição administrativa ou convencional ao gozo de direitos registrados, de indisponibilidade ou de outros ônus quando previstos em lei; e
-
-IV - averbação, mediante decisão judicial, da existência de outro tipo de ação cujos resultados ou responsabilidade patrimonial possam reduzir seu proprietário à insolvência, nos termos do inciso IV do caput do art. 792 da Lei nº 13.105, de 16 de março de 2015 (Código de Processo Civil).
-
-V - averbação, mediante decisão judicial, de qualquer tipo de constrição judicial incidente sobre o imóvel ou sobre o patrimônio do titular do imóvel, inclusive a proveniente de ação de improbidade administrativa ou a oriunda de hipoteca judiciária.`,
-                source: 'text',
-                date: new Date().toISOString()
-            };
-            await addLegislation(defaultLegislation);
-            await updateLegislationList();
+            console.log('Nenhuma legislação encontrada. Banco vazio.');
         }
     } catch (error) {
         console.error('Erro ao inicializar aplicação:', error);
